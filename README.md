@@ -83,6 +83,26 @@ Untuk mendaftarkan local domain baru (misal: `toko-online.test`):
 
 ---
 
+## 🟢 Konfigurasi Node.js (NVM) di Zsh
+
+Jika Anda menggunakan script `zsh.sh` bawaan proyek ini, konfigurasi NVM akan **otomatis ditambahkan** ke file `~/.zshrc` Anda.
+
+Namun, jika Anda mengonfigurasi Zsh secara manual atau ingin memastikan perintah `node` dan `npm` terdeteksi di shell Zsh Anda, tambahkan baris berikut di bagian paling bawah file `~/.zshrc`:
+
+```zsh
+# Load NVM (Node Version Manager)
+export NVM_DIR="$HOME/.nvm"
+[ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh" # Load nvm
+[ -s "$NVM_DIR/bash_completion" ] && \. "$NVM_DIR/bash_completion" # Load nvm bash_completion
+```
+
+Setelah itu, muat ulang konfigurasi zsh Anda dengan perintah:
+```bash
+source ~/.zshrc
+```
+
+---
+
 ## 🔒 Catatan Keamanan & Kustomisasi Database
 
 - Database superuser baru akan dibuat menggunakan nama user WSL Anda saat ini dengan password bawaan `devpass@123`.
