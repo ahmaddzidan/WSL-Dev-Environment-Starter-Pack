@@ -86,54 +86,59 @@ read -rp "Lanjutkan? (y/N): " CONFIRM
 # --------------------------------------------------------------------------
 # 2. WEB ROOT & PERMISSION
 # --------------------------------------------------------------------------
-log_info "Membuat web root ${SITE_ROOT}..."
-mkdir -p "${SITE_ROOT}/public"
+if [ -d "${SITE_ROOT}" ]; then
+    log_warn "Folder project ${SITE_ROOT} sudah ada."
+    log_info "Melewati pembuatan folder dan pengaturan permission agar deploy existing tidak tertimpa."
+else
+    log_info "Membuat web root ${SITE_ROOT}..."
+    mkdir -p "${SITE_ROOT}/public"
 
-# Placeholder index.php (hanya jika belum ada — tidak menimpa deploy yang sudah ada)
-if [ ! -f "${SITE_ROOT}/public/index.php" ]; then
-    echo '<?php // placeholder - replace with git clone / deploy' > "${SITE_ROOT}/public/index.php"
+    # Placeholder index.php (hanya jika belum ada — tidak menimpa deploy yang sudah ada)
+    if [ ! -f "${SITE_ROOT}/public/index.php" ]; then
+        echo '<?php // placeholder - replace with git clone / deploy' > "${SITE_ROOT}/public/index.php"
+    fi
+
+    # Struktur writable sesuai framework
+    case "$FRAMEWORK" in
+        laravel)
+            for WDIR in "storage/app/public" "storage/logs" \
+                        "storage/framework/cache" "storage/framework/sessions" \
+                        "storage/framework/views" "bootstrap/cache"; do
+                mkdir -p "${SITE_ROOT}/${WDIR}"
+            done
+            WRITABLE_DIRS=("storage" "bootstrap/cache")
+            ;;
+        codeigniter3)
+            for WDIR in "application/cache" "application/logs" "application/session" "public/uploads"; do
+                mkdir -p "${SITE_ROOT}/${WDIR}"
+            done
+            WRITABLE_DIRS=("application/cache" "application/logs" "application/session" "public/uploads")
+            ;;
+        codeigniter4)
+            for WDIR in "writable/cache" "writable/logs" "writable/session" "writable/uploads"; do
+                mkdir -p "${SITE_ROOT}/${WDIR}"
+            done
+            WRITABLE_DIRS=("writable")
+            ;;
+        generic)
+            mkdir -p "${SITE_ROOT}/public/uploads"
+            WRITABLE_DIRS=("public/uploads")
+            ;;
+    esac
+
+    # Base permission: owner = deploy user, group = deploy user
+    chown -R "${USERNAME}:${USERNAME}" "${SITE_ROOT}"
+    find "${SITE_ROOT}" -type d -exec chmod 750 {} \;
+    find "${SITE_ROOT}" -type f -exec chmod 640 {} \;
+
+    # Writable dirs: FPM berjalan sebagai $USERNAME (sudah bisa tulis via owner)
+    # Nginx (www-data, sudah di grup $USERNAME) cukup baca — 770 sudah cukup
+    for WDIR in "${WRITABLE_DIRS[@]}"; do
+        [ -d "${SITE_ROOT}/${WDIR}" ] && chmod -R 770 "${SITE_ROOT}/${WDIR}"
+    done
+
+    log_success "Web root ${SITE_ROOT} siap."
 fi
-
-# Struktur writable sesuai framework
-case "$FRAMEWORK" in
-    laravel)
-        for WDIR in "storage/app/public" "storage/logs" \
-                    "storage/framework/cache" "storage/framework/sessions" \
-                    "storage/framework/views" "bootstrap/cache"; do
-            mkdir -p "${SITE_ROOT}/${WDIR}"
-        done
-        WRITABLE_DIRS=("storage" "bootstrap/cache")
-        ;;
-    codeigniter3)
-        for WDIR in "application/cache" "application/logs" "application/session" "public/uploads"; do
-            mkdir -p "${SITE_ROOT}/${WDIR}"
-        done
-        WRITABLE_DIRS=("application/cache" "application/logs" "application/session" "public/uploads")
-        ;;
-    codeigniter4)
-        for WDIR in "writable/cache" "writable/logs" "writable/session" "writable/uploads"; do
-            mkdir -p "${SITE_ROOT}/${WDIR}"
-        done
-        WRITABLE_DIRS=("writable")
-        ;;
-    generic)
-        mkdir -p "${SITE_ROOT}/public/uploads"
-        WRITABLE_DIRS=("public/uploads")
-        ;;
-esac
-
-# Base permission: owner = deploy user, group = deploy user
-chown -R "${USERNAME}:${USERNAME}" "${SITE_ROOT}"
-find "${SITE_ROOT}" -type d -exec chmod 750 {} \;
-find "${SITE_ROOT}" -type f -exec chmod 640 {} \;
-
-# Writable dirs: FPM berjalan sebagai $USERNAME (sudah bisa tulis via owner)
-# Nginx (www-data, sudah di grup $USERNAME) cukup baca — 770 sudah cukup
-for WDIR in "${WRITABLE_DIRS[@]}"; do
-    [ -d "${SITE_ROOT}/${WDIR}" ] && chmod -R 770 "${SITE_ROOT}/${WDIR}"
-done
-
-log_success "Web root ${SITE_ROOT} siap."
 
 # --------------------------------------------------------------------------
 # 3. RESOLUSI SOCKET PHP-FPM
