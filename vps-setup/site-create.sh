@@ -38,6 +38,9 @@ SITE_FOLDER="${SITE_FOLDER:-${SITE_DOMAIN}}"
 
 SITE_ROOT="/var/www/${SITE_FOLDER}"
 
+ENABLE_SSL="n"
+CERTBOT_EMAIL=""
+
 echo ""
 echo "Pilih versi PHP untuk site ini:"
 select PHP_VER in "${PHP_VERSIONS[@]}"; do
@@ -53,11 +56,29 @@ select FRAMEWORK in "laravel" "codeigniter3" "codeigniter4" "generic"; do
 done
 
 echo ""
+read -rp "Aktifkan HTTPS otomatis (Certbot)? (y/N): " ENABLE_SSL
+ENABLE_SSL="${ENABLE_SSL:-n}"
+
+if [[ "${ENABLE_SSL,,}" == "y" ]]; then
+    if [[ "$SITE_DOMAIN" == "localhost" || "$SITE_DOMAIN" == "_" ]]; then
+        log_warn "Domain '${SITE_DOMAIN}' tidak valid untuk sertifikat publik. HTTPS otomatis dinonaktifkan."
+        ENABLE_SSL="n"
+    else
+        read -rp "Email untuk Let's Encrypt (wajib): " CERTBOT_EMAIL
+        if [[ -z "$CERTBOT_EMAIL" ]]; then
+            log_warn "Email kosong, HTTPS otomatis dinonaktifkan."
+            ENABLE_SSL="n"
+        fi
+    fi
+fi
+
+echo ""
 echo "---"
 echo "Domain     : ${SITE_DOMAIN}"
 echo "Folder     : ${SITE_ROOT}"
 echo "PHP        : ${PHP_VER}"
 echo "Framework  : ${FRAMEWORK}"
+echo "HTTPS Auto : ${ENABLE_SSL}"
 echo "---"
 read -rp "Lanjutkan? (y/N): " CONFIRM
 [[ "${CONFIRM,,}" == "y" ]] || { echo "Dibatalkan."; exit 0; }
@@ -143,10 +164,25 @@ log_info "Menggunakan socket: ${SOCKET}"
 # 4. NGINX SERVER BLOCK
 # --------------------------------------------------------------------------
 NGINX_CONF="/etc/nginx/sites-available/${SITE_DOMAIN}.conf"
+WRITE_NGINX_CONF="yes"
 
 if [ -f "$NGINX_CONF" ]; then
-    log_warn "Nginx config ${NGINX_CONF} sudah ada, melewati."
-else
+    log_warn "Nginx config ${NGINX_CONF} sudah ada."
+    read -rp "Config sudah ada. Overwrite config Nginx domain ini? (y/N): " OVERWRITE_NGINX_CONF
+    OVERWRITE_NGINX_CONF="${OVERWRITE_NGINX_CONF:-n}"
+
+    if [[ "${OVERWRITE_NGINX_CONF,,}" == "y" ]]; then
+        BACKUP_NGINX_CONF="${NGINX_CONF}.backup.$(date +%Y%m%d_%H%M%S)"
+        cp "$NGINX_CONF" "$BACKUP_NGINX_CONF"
+        log_info "Backup config lama: ${BACKUP_NGINX_CONF}"
+        WRITE_NGINX_CONF="yes"
+    else
+        log_info "Melewati overwrite config Nginx."
+        WRITE_NGINX_CONF="no"
+    fi
+fi
+
+if [[ "$WRITE_NGINX_CONF" == "yes" ]]; then
     log_info "Membuat Nginx server block untuk ${SITE_DOMAIN}..."
 
     # Nonaktifkan default site
@@ -196,7 +232,35 @@ EOT
 fi
 
 # --------------------------------------------------------------------------
-# 5. RINGKASAN
+# 5. OPTIONAL HTTPS VIA CERTBOT
+# --------------------------------------------------------------------------
+SSL_STATUS="not-requested"
+if [[ "${ENABLE_SSL,,}" == "y" ]]; then
+    log_info "Menyiapkan HTTPS otomatis dengan Certbot..."
+
+    if ! command -v certbot >/dev/null 2>&1; then
+        log_info "Certbot belum terpasang. Menginstall certbot + plugin nginx..."
+        apt-get update -y
+        apt-get install -y certbot python3-certbot-nginx
+    fi
+
+    if certbot --nginx \
+        -d "$SITE_DOMAIN" \
+        --non-interactive \
+        --agree-tos \
+        --email "$CERTBOT_EMAIL" \
+        --redirect; then
+        SSL_STATUS="enabled"
+        log_success "HTTPS aktif untuk ${SITE_DOMAIN}."
+    else
+        SSL_STATUS="failed"
+        log_warn "Gagal membuat sertifikat HTTPS otomatis."
+        log_warn "Pastikan DNS domain mengarah ke IP VPS dan port 80/443 terbuka."
+    fi
+fi
+
+# --------------------------------------------------------------------------
+# 6. RINGKASAN
 # --------------------------------------------------------------------------
 echo ""
 echo "=================================================="
@@ -206,6 +270,7 @@ echo "Web root : ${SITE_ROOT}"
 echo "Docroot  : ${SITE_ROOT}/public"
 echo "PHP      : ${PHP_VER} (socket: ${SOCKET})"
 echo "Nginx    : /etc/nginx/sites-available/${SITE_DOMAIN}.conf"
+echo "HTTPS    : ${SSL_STATUS}"
 echo ""
 echo "Langkah selanjutnya:"
 echo "  1. Deploy project ke ${SITE_ROOT}"
@@ -215,6 +280,11 @@ echo "     chown -R ${USERNAME}:${USERNAME} ${SITE_ROOT}"
 if [ "$FRAMEWORK" = "laravel" ]; then
 echo "     chmod -R 770 ${SITE_ROOT}/storage ${SITE_ROOT}/bootstrap/cache"
 fi
-echo "  3. Pasang SSL dengan Certbot:"
+if [[ "$SSL_STATUS" == "not-requested" ]]; then
+echo "  3. Pasang SSL dengan Certbot (opsional):"
 echo "     certbot --nginx -d ${SITE_DOMAIN}"
+elif [[ "$SSL_STATUS" == "failed" ]]; then
+echo "  3. Ulangi SSL manual setelah DNS benar:"
+echo "     certbot --nginx -d ${SITE_DOMAIN}"
+fi
 echo "=================================================="
