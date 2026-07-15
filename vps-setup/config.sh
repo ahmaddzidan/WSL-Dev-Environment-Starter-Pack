@@ -5,14 +5,14 @@
 # ==========================================================================
 
 # --- CONFIGURATION ---
-USERNAME="ahmad"
-SSH_PORT="2222"
+USERNAME=""
+SSH_PORT=""
 SWAP_SIZE_GB="4"
 NODE_VERSION="20"                 # LTS
 PHP_VERSIONS=("7.4" "8.3" "8.4")  # Multi-version via repo Sury
 DEFAULT_PHP="8.4"                 # Default PHP-FPM untuk Laravel 13
 CI3_PHP="7.4"                     # PHP-FPM untuk CI3 lama
-DB_NAME="db_property"             # Database awal untuk website property (MySQL/MariaDB)
+DB_NAME=""             # Database awal untuk website property (MySQL/MariaDB)
 
 # Web server / deployment
 # - Laravel 13 (migrasi dari CI3): docroot = $WEB_ROOT/public
